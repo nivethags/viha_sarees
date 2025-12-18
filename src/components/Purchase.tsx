@@ -1,273 +1,269 @@
 import { useState, useEffect } from "react";
 import { Trash2, Edit } from "lucide-react";
+import * as XLSX from "xlsx";
 
-interface ProductEntry {
+/* ---------- INTERFACES ---------- */
+interface MaterialEntry {
   id: string;
-  productCode: string;
-  productName: string;
+  material_code: string;
+  material_name: string;
+  stock?: number;
 }
 
 interface PurchaseEntry {
   id: string;
   date: string;
-  customerCode: string;
   productCode: string;
   productName: string;
   quantity: string;
 }
 
+/* ---------- COMPONENT ---------- */
 export default function PurchaseRegister() {
-  const [products, setProducts] = useState<ProductEntry[]>([]);
+  const [materials, setMaterials] = useState<MaterialEntry[]>([]);
   const [purchases, setPurchases] = useState<PurchaseEntry[]>([]);
   const [showForm, setShowForm] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [date, setDate] = useState("");
-  const [customerCode, setCustomerCode] = useState("");
-  const [selectedProduct, setSelectedProduct] =
-    useState<ProductEntry | null>(null);
+  const [selectedMaterial, setSelectedMaterial] =
+    useState<MaterialEntry | null>(null);
   const [quantity, setQuantity] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
 
-  /* -------- LOAD PRODUCTS -------- */
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+
+  /* ---------- LOAD MATERIALS ---------- */
   useEffect(() => {
-    const saved = localStorage.getItem("products");
-    if (saved) setProducts(JSON.parse(saved));
+    fetch("http://localhost:4000/materials")
+      .then((res) => res.json())
+      .then(setMaterials);
   }, []);
 
-  /* -------- LOAD PURCHASES -------- */
+  /* ---------- LOAD PURCHASES ---------- */
   useEffect(() => {
-    const saved = localStorage.getItem("purchases");
-    if (saved) setPurchases(JSON.parse(saved));
-    setLoaded(true);
+    loadPurchases();
   }, []);
 
-  /* -------- SAVE PURCHASES -------- */
-  useEffect(() => {
-    if (!loaded) return;
-    localStorage.setItem("purchases", JSON.stringify(purchases));
-  }, [purchases, loaded]);
+  async function loadPurchases() {
+    const res = await fetch("http://localhost:4000/api/purchases");
+    setPurchases(await res.json());
+  }
 
+  /* ---------- FILTER ---------- */
+  const filteredPurchases = purchases.filter((p) => {
+    const pDate = new Date(p.date);
+    const from = fromDate ? new Date(fromDate) : null;
+    const to = toDate ? new Date(toDate) : null;
+    if (to) to.setHours(23, 59, 59, 999);
+
+    return (!from || pDate >= from) && (!to || pDate <= to);
+  });
+
+  /* ---------- EXPORT ---------- */
+  function exportPurchasesToExcel() {
+    const data = filteredPurchases.map((p, index) => ({
+      "Sr No": index + 1,
+      Date: p.date,
+      "Material Code": p.productCode,
+      "Material Name": p.productName,
+      Quantity: p.quantity,
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Purchases");
+    XLSX.writeFile(wb, "purchases.xlsx");
+  }
+
+  /* ---------- FORM ---------- */
   function resetForm() {
     setDate("");
-    setCustomerCode("");
-    setSelectedProduct(null);
+    setSelectedMaterial(null);
     setQuantity("");
     setEditingId(null);
   }
 
-  /* -------- NEW PURCHASE -------- */
   function addNewPurchase() {
     resetForm();
-    const nextNumber = purchases.length + 1;
-    setCustomerCode(`CUST${nextNumber.toString().padStart(3, "0")}`);
     setShowForm(true);
   }
 
-  /* -------- SAVE / UPDATE -------- */
-  function savePurchase() {
-    if (!date || !customerCode || !selectedProduct || !quantity) {
-      alert("Please fill all fields");
+  async function savePurchase() {
+    if (!date || !selectedMaterial || !quantity) {
+      alert("Fill all fields");
       return;
     }
 
-    if (editingId) {
-      // UPDATE
-      setPurchases((prev) =>
-        prev.map((p) =>
-          p.id === editingId
-            ? {
-                ...p,
-                date,
-                customerCode,
-                productCode: selectedProduct.productCode,
-                productName: selectedProduct.productName,
-                quantity,
-              }
-            : p
-        )
-      );
-    } else {
-      // CREATE
-      const newEntry: PurchaseEntry = {
-        id: crypto.randomUUID(),
-        date,
-        customerCode,
-        productCode: selectedProduct.productCode,
-        productName: selectedProduct.productName,
-        quantity,
-      };
-      setPurchases((prev) => [newEntry, ...prev]);
-    }
+    const payload = {
+      date,
+      productCode: selectedMaterial.material_code,
+      productName: selectedMaterial.material_name,
+      quantity,
+    };
 
+    const url = editingId
+      ? `http://localhost:4000/api/purchases/${editingId}`
+      : "http://localhost:4000/api/purchases";
+
+    await fetch(url, {
+      method: editingId ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    await loadPurchases();
     setShowForm(false);
     resetForm();
   }
 
-  /* -------- EDIT -------- */
-  function editPurchase(purchase: PurchaseEntry) {
-    setEditingId(purchase.id);
-    setDate(purchase.date);
-    setCustomerCode(purchase.customerCode);
-    setQuantity(purchase.quantity);
-
-    const prod =
-      products.find((p) => p.productCode === purchase.productCode) || null;
-    setSelectedProduct(prod);
-
+  function editPurchase(p: PurchaseEntry) {
+    setEditingId(p.id);
+    setDate(p.date);
+    setQuantity(p.quantity);
+    setSelectedMaterial(
+      materials.find((m) => m.material_code === p.productCode) || null
+    );
     setShowForm(true);
   }
 
-  /* -------- DELETE -------- */
-  function deletePurchase(id: string) {
+  async function deletePurchase(id: string) {
     if (!confirm("Delete this purchase?")) return;
+    await fetch(`http://localhost:4000/api/purchases/${id}`, {
+      method: "DELETE",
+    });
     setPurchases((prev) => prev.filter((p) => p.id !== id));
   }
 
-  const filteredPurchases = purchases.filter(
-    (p) =>
-      p.customerCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.productName.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
+  /* ---------- UI ---------- */
   return (
-    <div className="h-full flex flex-col bg-[#fefefe] p-4">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold text-red-800">Purchase Register</h1>
-        <button
-          onClick={addNewPurchase}
-          className="bg-amber-600 text-white px-4 py-2 rounded hover:bg-amber-700"
-        >
-          New Purchase
-        </button>
+    <div className="p-4 bg-white">
+      {/* Header */}
+      <div className="flex flex-col gap-4 mb-4">
+        <div className="flex justify-between items-center">
+          <h1 className="text-2xl font-bold text-red-800">
+            Purchase Register
+          </h1>
+
+          <div className="flex gap-2">
+            <button
+              onClick={addNewPurchase}
+              className="bg-amber-600 text-white px-4 py-2 rounded"
+            >
+              New Purchase
+            </button>
+
+            <button
+              onClick={exportPurchasesToExcel}
+              className="bg-green-700 text-white px-4 py-2 rounded"
+            >
+              Export Excel
+            </button>
+          </div>
+        </div>
+
+        {/* Date Filter */}
+        <div className="flex gap-4">
+          <div>
+            <label className="text-sm">From</label>
+            <input
+              type="date"
+              className="border px-2 py-1 rounded"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="text-sm">To</label>
+            <input
+              type="date"
+              className="border px-2 py-1 rounded"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </div>
+
+          <button
+            onClick={() => {
+              setFromDate("");
+              setToDate("");
+            }}
+            className="self-end bg-gray-400 text-white px-3 py-1 rounded"
+          >
+            Clear
+          </button>
+        </div>
       </div>
 
-      <input
-        type="text"
-        placeholder="Search by customer code or product..."
-        className="border px-2 py-1 rounded mb-4"
-        value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-      />
-
+      {/* Form */}
       {showForm && (
-        <div className="border p-4 rounded mb-4 bg-white shadow flex flex-col gap-2">
-          <label>Date:</label>
+        <div className="border p-4 mb-4 rounded space-y-2">
           <input
             type="date"
-            className="border px-2 py-1 rounded"
+            className="border w-full px-2 py-1"
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
 
-          <label>Customer Code:</label>
-          <input
-            className="border px-2 py-1 rounded bg-gray-100"
-            value={customerCode}
-            readOnly
-          />
-
-          <label>Product:</label>
           <select
-            className="border px-2 py-1 rounded"
-            value={selectedProduct?.id || ""}
-            onChange={(e) => {
-              const prod =
-                products.find((p) => p.id === e.target.value) || null;
-              setSelectedProduct(prod);
-            }}
+            className="border w-full px-2 py-1"
+            value={selectedMaterial?.id || ""}
+            onChange={(e) =>
+              setSelectedMaterial(
+                materials.find((m) => m.id === e.target.value) || null
+              )
+            }
           >
-            <option value="">Select Product</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.productCode} - {p.productName}
+            <option value="">Select Material</option>
+            {materials.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.material_code} - {m.material_name}
               </option>
             ))}
           </select>
 
-          <label>Customer Quantity:</label>
           <input
             type="number"
-            className="border px-2 py-1 rounded"
+            className="border w-full px-2 py-1"
+            placeholder="Quantity"
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
           />
 
-          <div className="flex gap-2 mt-2">
-            <button
-              onClick={savePurchase}
-              className="bg-green-600 text-white px-4 py-2 rounded"
-            >
-              {editingId ? "Update" : "Save"}
-            </button>
-            <button
-              onClick={() => {
-                setShowForm(false);
-                resetForm();
-              }}
-              className="bg-gray-400 text-white px-4 py-2 rounded"
-            >
-              Cancel
-            </button>
-          </div>
+          <button
+            onClick={savePurchase}
+            className="bg-green-600 text-white px-4 py-2 rounded"
+          >
+            {editingId ? "Update" : "Save"}
+          </button>
         </div>
       )}
 
-      <table className="w-full border-collapse bg-white">
-        <thead className="bg-amber-100 border-b-2 border-red-700">
+      {/* Table */}
+      <table className="w-full border">
+        <thead className="bg-amber-100">
           <tr>
-            <th className="border px-2 py-2">Sr No.</th>
-            <th className="border px-2 py-2">Date</th>
-            <th className="border px-2 py-2">Customer Code</th>
-            <th className="border px-2 py-2">Product Code</th>
-            <th className="border px-2 py-2">Product Name</th>
-            <th className="border px-2 py-2">Customer Qty</th>
-            <th className="border px-2 py-2">Action</th>
+            <th>#</th>
+            <th>Date</th>
+            <th>Material</th>
+            <th>Qty</th>
+            <th>Action</th>
           </tr>
         </thead>
         <tbody>
-          {filteredPurchases.length > 0 ? (
-            filteredPurchases.map((p, index) => (
-              <tr key={p.id} className="hover:bg-yellow-50">
-                <td className="border px-2 py-1 text-center">{index + 1}</td>
-                <td className="border px-2 py-1">{p.date}</td>
-                <td className="border px-2 py-1 text-center">
-                  {p.customerCode}
-                </td>
-                <td className="border px-2 py-1">{p.productCode}</td>
-                <td className="border px-2 py-1">{p.productName}</td>
-                <td className="border px-2 py-1">{p.quantity}</td>
-                <td className="border px-2 py-1 text-center">
-                  <div className="flex justify-center gap-3">
-                    <button
-                      onClick={() => editPurchase(p)}
-                      className="text-blue-600 hover:text-blue-800"
-                      title="Edit"
-                    >
-                      <Edit size={16} />
-                    </button>
-                    <button
-                      onClick={() => deletePurchase(p.id)}
-                      className="text-red-600 hover:text-red-800"
-                      title="Delete"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td colSpan={7} className="border px-2 py-2 text-center text-gray-500">
-                {purchases.length === 0
-                  ? "No purchases added yet."
-                  : "No matching purchases found."}
+          {filteredPurchases.map((p, i) => (
+            <tr key={p.id}>
+              <td>{i + 1}</td>
+              <td>{p.date}</td>
+              <td>{p.productName}</td>
+              <td>{p.quantity}</td>
+              <td className="flex gap-2">
+                <Edit size={16} onClick={() => editPurchase(p)} />
+                <Trash2 size={16} onClick={() => deletePurchase(p.id)} />
               </td>
             </tr>
-          )}
+          ))}
         </tbody>
       </table>
     </div>

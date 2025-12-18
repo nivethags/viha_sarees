@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { Trash2, Edit } from "lucide-react";
+import * as XLSX from "xlsx";
+
 
 interface ClientEntry {
   id: string;
@@ -29,6 +31,7 @@ export default function ClientRegister() {
 
   const list = Array.isArray(data) ? data : data.data;
 
+  
   setClients(
     list.map((c: any) => ({
       id: c.id,
@@ -39,6 +42,23 @@ export default function ClientRegister() {
     }))
   );
 }
+
+function exportToExcel() {
+  const data = clients.map((c, index) => ({
+    "Sr No": index + 1,
+    "Customer Code": c.customerCode,
+    "Customer Name": c.customerName,
+    "Phone Number": c.phoneNumber,
+    Place: c.place,
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(data);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Clients");
+
+  XLSX.writeFile(workbook, "clients.xlsx");
+}
+
 
 useEffect(() => {
   loadClients();
@@ -127,6 +147,13 @@ async function saveClient() {
         >
           New Client
         </button>
+        <button
+  onClick={exportToExcel}
+  className="bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800"
+>
+  Export Excel
+</button>
+
       </div>
 
       <input

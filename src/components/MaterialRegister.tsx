@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Trash2, Edit } from "lucide-react";
+import * as XLSX from "xlsx";
+
 
 interface Material {
   id: string;
@@ -19,6 +21,25 @@ export default function MaterialRegister() {
   const [materialName, setMaterialName] = useState("");
   const [description, setDescription] = useState("");
   const [color, setColor] = useState("");
+
+
+function exportMaterialsToExcel() {
+  const data = materials.map((m, index) => ({
+    "Sr No": index + 1,
+    "Material Code": m.materialCode,
+    "Material Name": m.materialName,
+    Color: m.color,
+    Description: m.description,
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(data);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Materials");
+
+  XLSX.writeFile(workbook, "materials.xlsx");
+}
+
+
 
   /* LOAD */
   async function loadMaterials() {
@@ -124,6 +145,13 @@ export default function MaterialRegister() {
         >
           New Material
         </button>
+        <button
+  onClick={exportMaterialsToExcel}
+  className="bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800"
+>
+  Export Excel
+</button>
+
       </div>
 
       {/* Search */}

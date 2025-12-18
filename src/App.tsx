@@ -18,6 +18,7 @@ import  {Dashboard}  from "./components/Dashboard";
 import ProductionRegister from "./components/ProductionRegister";
 import MaterialRegister from "./components/MaterialRegister";
 import OrderRegister from "./components/OrderRegister";
+import CompletedOrders from "./components/CompletedOrders";
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -28,7 +29,8 @@ export default function App() {
     { path: "/material", icon: Users, label: "Materials Add" },
     { path: "/products", icon: Package, label: "Product" },
     { path: "/purchase", icon: ShoppingCart, label: "Purchase" },
-    { path: "/place-order", icon: Layers, label: "Order" }
+    { path: "/place-order", icon: Layers, label: "Order" },
+    { path: "/completed-orders", icon: Layers, label: "Completed Order" }
   ];
 
   return (
@@ -116,6 +118,7 @@ export default function App() {
   <Route path="purchase" element={<PurchasePage />} />
   <Route path="place-order" element={<OrderRegister />} />
   <Route path="material" element={<MaterialRegister />} />
+  <Route path="completed-orders" element={<CompletedOrders />} />
 </Routes>
 
         </main>
