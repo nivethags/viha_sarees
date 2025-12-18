@@ -8,11 +8,6 @@ interface Customer {
   customer_code: string;
 }
 
-interface Product {
-  id: string;
-  product_name: string;
-}
-
 interface Material {
   id: string;
   material_name: string;
@@ -32,29 +27,30 @@ interface Order {
   customer_name: string;
   salary: number;
   status: string;
+  product_qty?: number;     // ✅ ordered
+  product_count?: number;   // returned
   items?: OrderItem[];
 }
+
 
 /* ---------- COMPONENT ---------- */
 export default function OrderRegister() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
 
   const [orderDate, setOrderDate] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [salary, setSalary] = useState("");
+  const [productCount, setProductCount] = useState("");
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-
-  /* MODE */
   const [mode, setMode] = useState<"ADD" | "EDIT" | "COMPLETE">("ADD");
-  const [productCount, setProductCount] = useState("");
+
   const [images, setImages] = useState<File[]>([]);
 
-  /* FILTER */
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
@@ -62,7 +58,6 @@ export default function OrderRegister() {
   useEffect(() => {
     loadOrders();
     loadCustomers();
-    loadProducts();
     loadMaterials();
   }, []);
 
@@ -76,80 +71,55 @@ export default function OrderRegister() {
     setCustomers(await res.json());
   }
 
-  async function loadProducts() {
-    const res = await fetch("http://localhost:4000/products");
-    setProducts(await res.json());
-  }
-
   async function loadMaterials() {
     const res = await fetch("http://localhost:4000/materials");
     setMaterials(await res.json());
   }
 
-  /* ---------- FILTERED ORDERS ---------- */
+  /* ---------- FILTER ---------- */
   const filteredOrders = orders.filter(o => {
-    const oDate = new Date(o.order_date);
-    const from = fromDate ? new Date(fromDate) : null;
-    const to = toDate ? new Date(toDate) : null;
-    if (to) to.setHours(23, 59, 59, 999);
-    return (!from || oDate >= from) && (!to || oDate <= to);
+    const d = new Date(o.order_date);
+    const f = fromDate ? new Date(fromDate) : null;
+    const t = toDate ? new Date(toDate) : null;
+    if (t) t.setHours(23, 59, 59, 999);
+    return (!f || d >= f) && (!t || d <= t);
   });
 
-  /* ---------- EXPORT ---------- */
-  function exportOrdersToExcel() {
-    const data = filteredOrders.map((o, index) => ({
-      "Sr No": index + 1,
-      Date: o.order_date,
-      Customer: o.customer_name,
-      Salary: o.salary,
-      Status: o.status,
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Orders");
-    XLSX.writeFile(wb, "orders.xlsx");
-  }
-
   /* ---------- MATERIAL ---------- */
-  function addMaterial(materialId: string) {
-    const mat = materials.find(m => m.id === materialId);
-    if (!mat) return;
-
-    setOrderItems(prev => [
-      ...prev,
-      { materialId: mat.id, materialName: mat.material_name, qty: 1 },
-    ]);
+  function addMaterial(id: string) {
+    const m = materials.find(x => x.id === id);
+    if (!m) return;
+    setOrderItems(p => [...p, { materialId: m.id, materialName: m.material_name, qty: 1 }]);
   }
 
-  function updateQty(index: number, qty: number) {
-    const copy = [...orderItems];
-    copy[index].qty = qty;
-    setOrderItems(copy);
+  function updateQty(i: number, v: number) {
+    const c = [...orderItems];
+    c[i].qty = v;
+    setOrderItems(c);
   }
 
-  function removeItem(index: number) {
-    setOrderItems(prev => prev.filter((_, i) => i !== index));
+  function removeItem(i: number) {
+    setOrderItems(p => p.filter((_, x) => x !== i));
   }
 
   /* ---------- SAVE ---------- */
   async function saveOrder() {
+    if (!orderDate || !customerName || !productCount) {
+      alert("Fill all required fields");
+      return;
+    }
+
     if (mode === "COMPLETE") {
       const fd = new FormData();
       fd.append("productCount", productCount);
       fd.append("items", JSON.stringify(orderItems));
-      images.forEach(img => fd.append("images", img));
+      images.forEach(i => fd.append("images", i));
 
-      await fetch(
-        `http://localhost:4000/orders/${editingId}/complete`,
-        { method: "POST", body: fd }
-      );
+      await fetch(`http://localhost:4000/orders/${editingId}/complete`, {
+        method: "POST",
+        body: fd,
+      });
     } else {
-      if (!orderDate || !customerName || orderItems.length === 0) {
-        alert("Fill all required fields");
-        return;
-      }
-
       const url =
         mode === "EDIT"
           ? `http://localhost:4000/orders/${editingId}`
@@ -162,6 +132,7 @@ export default function OrderRegister() {
           orderDate,
           customerName,
           salary,
+          productQty:productCount,
           items: orderItems,
         }),
       });
@@ -185,11 +156,14 @@ export default function OrderRegister() {
 
   /* ---------- ACTIONS ---------- */
   function editOrder(o: Order) {
+    console.log(o);
+    
     setMode("EDIT");
     setEditingId(o.id);
     setOrderDate(o.order_date);
     setCustomerName(o.customer_name);
     setSalary(String(o.salary));
+    setProductCount(String(o.product_qty || ""));
     setOrderItems(o.items || []);
     setShowForm(true);
   }
@@ -200,92 +174,43 @@ export default function OrderRegister() {
     setOrderDate(o.order_date);
     setCustomerName(o.customer_name);
     setSalary(String(o.salary));
-    setOrderItems(
-      o.items?.map(i => ({ ...i, returnQty: 0 })) || []
-    );
+    setProductCount(String(o.product_qty || ""));
+    setOrderItems(o.items?.map(i => ({ ...i, returnQty: 0 })) || []);
     setShowForm(true);
   }
 
   async function deleteOrder(id: string) {
     if (!confirm("Delete this order?")) return;
-    await fetch(`http://localhost:4000/orders/${id}`, {
-      method: "DELETE",
-    });
+    await fetch(`http://localhost:4000/orders/${id}`, { method: "DELETE" });
     loadOrders();
   }
 
   /* ---------- UI ---------- */
   return (
     <div className="p-4 bg-white h-full">
-      {/* HEADER */}
-      <div className="flex flex-col gap-4 mb-4">
-        <div className="flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-red-800">
-            Order Register
-          </h1>
-
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setMode("ADD");
-                setShowForm(true);
-              }}
-              className="bg-amber-600 text-white px-4 py-2 rounded"
-            >
-              New Order
-            </button>
-
-            <button
-              onClick={exportOrdersToExcel}
-              className="bg-green-700 text-white px-4 py-2 rounded"
-            >
-              Export Excel
-            </button>
-          </div>
-        </div>
-
-        {/* DATE FILTER */}
-        <div className="flex gap-4">
-          <input
-            type="date"
-            value={fromDate}
-            onChange={e => setFromDate(e.target.value)}
-            className="border px-2 py-1 rounded"
-          />
-          <input
-            type="date"
-            value={toDate}
-            onChange={e => setToDate(e.target.value)}
-            className="border px-2 py-1 rounded"
-          />
-          <button
-            onClick={() => {
-              setFromDate("");
-              setToDate("");
-            }}
-            className="bg-gray-400 text-white px-3 py-1 rounded"
-          >
-            Clear
-          </button>
-        </div>
+      <div className="flex justify-between mb-4">
+        <h1 className="text-2xl font-bold text-red-800">Order Register</h1>
+        <button
+          onClick={() => {
+            setMode("ADD");
+            setShowForm(true);
+          }}
+          className="bg-amber-600 text-white px-4 py-2 rounded"
+        >
+          New Order
+        </button>
       </div>
 
-      {/* FORM */}
-       {showForm && (
+      {showForm && (
         <div className="border p-4 rounded mb-4 shadow">
           <div className="grid grid-cols-2 gap-4">
-            <input
-              type="date"
-              value={orderDate}
+            <input type="date" value={orderDate}
               onChange={e => setOrderDate(e.target.value)}
-              className="border p-2 rounded"
-            />
+              className="border p-2 rounded" />
 
-            <select
-              value={customerName}
+            <select value={customerName}
               onChange={e => setCustomerName(e.target.value)}
-              className="border p-2 rounded"
-            >
+              className="border p-2 rounded">
               <option value="">Select Customer</option>
               {customers.map(c => (
                 <option key={c.id} value={c.customer_code}>
@@ -294,19 +219,25 @@ export default function OrderRegister() {
               ))}
             </select>
 
-            <input
-              placeholder="Salary"
-              value={salary}
+            <input placeholder="Salary" value={salary}
               onChange={e => setSalary(e.target.value)}
-              className="border p-2 rounded"
-            />
+              className="border p-2 rounded" />
           </div>
 
-          <div className="mt-4">
-            <select
-              className="border p-2 rounded w-full"
-              onChange={e => addMaterial(e.target.value)}
-            >
+          {/* PRODUCT COUNT */}
+          <input
+            type="number"
+            placeholder={mode === "COMPLETE"
+              ? "Return Product Count (Saree)"
+              : "Product Count (Saree)"}
+            value={productCount}
+            onChange={e => setProductCount(e.target.value)}
+            className="border p-2 rounded w-full mt-4"
+          />
+
+          {mode !== "COMPLETE" && (
+            <select className="border p-2 rounded w-full mt-4"
+              onChange={e => addMaterial(e.target.value)}>
               <option value="">Add Material</option>
               {materials.map(m => (
                 <option key={m.id} value={m.id}>
@@ -314,92 +245,58 @@ export default function OrderRegister() {
                 </option>
               ))}
             </select>
-          </div>
+          )}
 
           {orderItems.map((i, idx) => (
             <div key={idx} className="flex gap-2 mt-2">
               <span className="flex-1">{i.materialName}</span>
-              <input
-                type="number"
-                value={i.qty}
+              <input type="number" value={i.qty}
                 onChange={e => updateQty(idx, +e.target.value)}
-                className="border w-24 px-2"
-              />
-              <Trash2
-                className="text-red-600 cursor-pointer"
-                onClick={() => removeItem(idx)}
-              />
+                className="border w-24 px-2" />
+              <Trash2 onClick={() => removeItem(idx)}
+                className="text-red-600 cursor-pointer" />
             </div>
           ))}
 
-          {/* ===== COMPLETE MODE EXTRA FIELDS ===== */}
           {mode === "COMPLETE" && (
             <>
-              <input
-                type="number"
-                placeholder="Product Count (Saree)"
-                value={productCount}
-                onChange={e => setProductCount(e.target.value)}
-                className="border p-2 rounded mt-4 w-full"
-              />
-
               {orderItems.map((i, idx) => (
                 <div key={idx} className="flex gap-2 mt-2">
-                  <span className="flex-1">
-                    {i.materialName} Return Qty
-                  </span>
-                  <input
-                    type="number"
-                    value={i.returnQty || 0}
+                  <span className="flex-1">{i.materialName} Return</span>
+                  <input type="number" value={i.returnQty || 0}
                     onChange={e => {
-                      const copy = [...orderItems];
-                      copy[idx].returnQty = +e.target.value;
-                      setOrderItems(copy);
+                      const c = [...orderItems];
+                      c[idx].returnQty = +e.target.value;
+                      setOrderItems(c);
                     }}
-                    className="border w-24 px-2"
-                  />
+                    className="border w-24 px-2" />
                 </div>
               ))}
-
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={e =>
-                  setImages(Array.from(e.target.files || []))
-                }
-                className="border p-2 rounded mt-3 w-full"
-              />
+              <input type="file" multiple accept="image/*"
+                onChange={e => setImages(Array.from(e.target.files || []))}
+                className="border p-2 rounded mt-3 w-full" />
             </>
           )}
 
           <div className="mt-4 flex gap-2">
-            <button
-              onClick={saveOrder}
-              className="bg-green-600 text-white px-4 py-2 rounded"
-            >
-              {mode === "COMPLETE"
-                ? "Complete Order"
-                : editingId
-                ? "Update Order"
-                : "Save Order"}
+            <button onClick={saveOrder}
+              className="bg-green-600 text-white px-4 py-2 rounded">
+              {mode === "COMPLETE" ? "Complete Order" : editingId ? "Update Order" : "Save Order"}
             </button>
-            <button
-              onClick={resetForm}
-              className="bg-gray-400 text-white px-4 py-2 rounded"
-            >
+            <button onClick={resetForm}
+              className="bg-gray-400 text-white px-4 py-2 rounded">
               Cancel
             </button>
           </div>
         </div>
       )}
 
-      {/* TABLE */}
       <table className="w-full border-collapse">
         <thead className="bg-amber-100 border-b-2 border-red-700">
           <tr>
             <th>Date</th>
             <th>Customer</th>
+            <th>Product</th>
             <th>Salary</th>
             <th>Status</th>
             <th>Actions</th>
@@ -407,9 +304,10 @@ export default function OrderRegister() {
         </thead>
         <tbody>
           {filteredOrders.map(o => (
-            <tr key={o.id} className="border hover:bg-yellow-50">
+            <tr key={o.id} className="border">
               <td>{o.order_date}</td>
               <td>{o.customer_name}</td>
+              <td>{o.product_qty}</td>
               <td>{o.salary}</td>
               <td>{o.status}</td>
               <td className="flex gap-2">
